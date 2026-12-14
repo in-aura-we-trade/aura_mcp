@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use aura_mcp::error;
 use aura_mcp::{
     aura::AuraApi,
     config::{CONFIG_ENV, Config, config_path},
@@ -6,6 +6,8 @@ use aura_mcp::{
     validation::parse_address,
 };
 use clap::{Parser, Subcommand, ValueEnum};
+use error::ErrorContext as _;
+use error::Result;
 use serde_json::json;
 use std::time::Duration;
 
@@ -64,7 +66,9 @@ fn login(api_key: String, api_endpoint: Option<String>, read_only: Option<bool>)
     let mut config = Config::load(&path).unwrap_or_default();
     if let Some(endpoint) = api_endpoint {
         if endpoint.trim().is_empty() {
-            return Err(anyhow!("api_endpoint must not be empty"));
+            return Err(crate::error::Error::InvalidInput(
+                "api_endpoint must not be empty".to_owned(),
+            ));
         }
         config.api_endpoint = endpoint;
     }

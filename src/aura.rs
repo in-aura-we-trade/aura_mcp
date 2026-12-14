@@ -1,3 +1,5 @@
+use crate::error::ErrorContext as _;
+use crate::error::Result;
 use crate::{
     config::Config,
     validation::{
@@ -5,7 +7,6 @@ use crate::{
         validate_id,
     },
 };
-use anyhow::{Context, Result, anyhow};
 use aura_api_client::{
     client::{AuraClients, types::*},
     client_ext::UserCtx,
@@ -70,7 +71,7 @@ struct FriendlyMarketTrade {
 }
 
 impl TryFrom<FriendlyMarketTrade> for MarketTrade {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyMarketTrade) -> Result<Self> {
         Ok(Self {
@@ -90,6 +91,8 @@ impl TryFrom<FriendlyMarketTrade> for MarketTrade {
             max_price_impact: Some(value.max_price_impact.unwrap_or(MAX_PRICE_IMPACT_DEF)),
             limit_orders: value.limit_orders.try_into()?,
             filters: value.filters.unwrap_or_default(),
+            max_tax: aura_api_client::consts::default_max_tax(),
+            fee_mode: Default::default(),
         })
     }
 }
@@ -101,7 +104,7 @@ struct FriendlyApiOrders {
 }
 
 impl TryFrom<FriendlyApiOrders> for ApiOrders {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyApiOrders) -> Result<Self> {
         Ok(Self {
@@ -123,7 +126,7 @@ struct FriendlyApiLimitOrder {
 }
 
 impl TryFrom<FriendlyApiLimitOrder> for ApiLimitOrder {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyApiLimitOrder) -> Result<Self> {
         Ok(Self {
@@ -219,6 +222,8 @@ impl From<FriendlyRawOrder> for RawOrder {
             procs: value.procs.unwrap_or_default(),
             nonce: value.nonce.unwrap_or(UserNonceStrategy::Durable),
             slot_latency: value.slot_latency.unwrap_or(MCP_DEFAULT_SLOT_LATENCY),
+            max_tax: aura_api_client::consts::default_max_tax(),
+            fee_mode: Default::default(),
         }
     }
 }
@@ -239,7 +244,7 @@ fn default_priority_fee_for(amount: &SwapAmount) -> Lamports {
     })
 }
 
-fn is_buy_amount(amount: &SwapAmount) -> bool {
+const fn is_buy_amount(amount: &SwapAmount) -> bool {
     matches!(amount, SwapAmount::Buy(_) | SwapAmount::BuyPerc { .. })
 }
 
@@ -250,7 +255,7 @@ struct FriendlyUpdateTokenLimitOrders {
 }
 
 impl TryFrom<FriendlyUpdateTokenLimitOrders> for UpdateTokenLimitOrders {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyUpdateTokenLimitOrders) -> Result<Self> {
         Ok(Self {
@@ -268,7 +273,7 @@ struct FriendlyDeleteOrders {
 }
 
 impl TryFrom<FriendlyDeleteOrders> for DeleteOrders {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyDeleteOrders) -> Result<Self> {
         Ok(Self {
@@ -285,7 +290,7 @@ struct FriendlyApiKeyReq {
 }
 
 impl TryFrom<FriendlyApiKeyReq> for ApiKeyReq {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyApiKeyReq) -> Result<Self> {
         Ok(Self {
@@ -301,7 +306,7 @@ struct FriendlyRemoveWallet {
 }
 
 impl TryFrom<FriendlyRemoveWallet> for RemoveWallet {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyRemoveWallet) -> Result<Self> {
         Ok(Self {
@@ -319,7 +324,7 @@ struct FriendlyWrapWsolRequest {
 }
 
 impl TryFrom<FriendlyWrapWsolRequest> for WrapWsolRequest {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyWrapWsolRequest) -> Result<Self> {
         Ok(Self {
@@ -338,7 +343,7 @@ struct FriendlyUnwrapWsolRequest {
 }
 
 impl TryFrom<FriendlyUnwrapWsolRequest> for UnwrapWsolRequest {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyUnwrapWsolRequest) -> Result<Self> {
         Ok(Self {
@@ -358,7 +363,7 @@ struct FriendlyOpenTaRequest {
 }
 
 impl TryFrom<FriendlyOpenTaRequest> for OpenTaRequest {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyOpenTaRequest) -> Result<Self> {
         Ok(Self {
@@ -377,7 +382,7 @@ struct FriendlyMakeWithdrawReq {
 }
 
 impl TryFrom<FriendlyMakeWithdrawReq> for MakeWithdrawReq {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyMakeWithdrawReq) -> Result<Self> {
         Ok(Self {
@@ -394,7 +399,7 @@ struct FriendlyCreateNoncesReq {
 }
 
 impl TryFrom<FriendlyCreateNoncesReq> for CreateNoncesReq {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyCreateNoncesReq) -> Result<Self> {
         Ok(Self {
@@ -410,7 +415,7 @@ struct FriendlyUpdateNoncesReq {
 }
 
 impl TryFrom<FriendlyUpdateNoncesReq> for UpdateNoncesReq {
-    type Error = anyhow::Error;
+    type Error = crate::error::Error;
 
     fn try_from(value: FriendlyUpdateNoncesReq) -> Result<Self> {
         Ok(Self {
@@ -884,7 +889,9 @@ impl AuraApi {
                     "resource": "aura://user_activity/latest"
                 }),
             ),
-            _ => Err(anyhow!("unknown Aura read API method {name}")),
+            _ => Err(crate::error::Error::InvalidInput(format!(
+                "unknown Aura read API method {name}"
+            ))),
         }
     }
 
@@ -1191,7 +1198,9 @@ impl AuraApi {
                     .await?
                     .into_inner(),
             ),
-            _ => Err(anyhow!("unknown Aura mutation API method {name}")),
+            _ => Err(crate::error::Error::InvalidInput(format!(
+                "unknown Aura mutation API method {name}"
+            ))),
         }
     }
 }
@@ -1264,7 +1273,11 @@ pub fn validate_mutation_request(name: &str, args: Value) -> Result<()> {
         "dex_cu_set" => {
             decode_dex_cu(args)?;
         }
-        _ => return Err(anyhow!("unknown Aura mutation API method {name}")),
+        _ => {
+            return Err(crate::error::Error::InvalidInput(format!(
+                "unknown Aura mutation API method {name}"
+            )));
+        }
     }
     Ok(())
 }
@@ -1276,7 +1289,7 @@ fn decode_args<T: DeserializeOwned>(args: Value) -> Result<T> {
 fn decode_friendly_request<F, T>(args: Value) -> Result<T>
 where
     F: DeserializeOwned + TryInto<T>,
-    F::Error: Into<anyhow::Error>,
+    F::Error: Into<crate::error::Error>,
 {
     serde_json::from_value::<F>(raw_request_value(args))
         .context("invalid request payload")
@@ -1290,7 +1303,7 @@ fn decode_request<T: DeserializeOwned>(args: Value) -> Result<T> {
 fn decode_dex_cu(args: Value) -> Result<DexCu> {
     let request = raw_request_value(args);
     if request.as_object().is_some_and(serde_json::Map::is_empty) {
-        return Ok(DexCu::init());
+        return Ok(DexCu::default());
     }
     serde_json::from_value(request).context("invalid request payload")
 }
@@ -1318,7 +1331,9 @@ fn address_arg(args: Value, default_field: &str) -> Result<Address> {
             return parse_address(value, field);
         }
     }
-    Err(anyhow!("missing address argument"))
+    Err(crate::error::Error::InvalidInput(
+        "missing address argument".to_owned(),
+    ))
 }
 
 fn snipe_id_arg(args: Value) -> Result<SnipeTaskId> {
@@ -1399,7 +1414,9 @@ fn success<T: Serialize>(message: impl Into<String>, data: T) -> Result<Value> {
         message: message.into(),
         data: Some(data),
     })
-    .map_err(|err| anyhow!("failed to serialize Aura response: {err}"))
+    .map_err(|err| {
+        crate::error::Error::InvalidInput(format!("failed to serialize Aura response: {err}"))
+    })
 }
 
 #[cfg(test)]
@@ -1410,7 +1427,7 @@ mod tests {
     #[test]
     fn empty_dex_cu_uses_client_defaults() {
         let decoded = decode_dex_cu(json!({})).unwrap();
-        let defaults = DexCu::init();
+        let defaults = DexCu::default();
         assert_eq!(decoded.pump_buy, defaults.pump_buy);
         assert_eq!(decoded.pump_sell, defaults.pump_sell);
         assert_eq!(decoded.pump_amm_buy, defaults.pump_amm_buy);

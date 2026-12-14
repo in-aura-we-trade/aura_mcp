@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, anyhow};
+use crate::error::ErrorContext as _;
+use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -45,7 +46,9 @@ impl Config {
 
     pub fn validate_for_api(&self) -> Result<()> {
         if self.api_endpoint.trim().is_empty() {
-            return Err(anyhow!("api_endpoint is empty"));
+            return Err(crate::error::Error::InvalidInput(
+                "api_endpoint is empty".to_owned(),
+            ));
         }
         if self
             .api_key
@@ -54,7 +57,9 @@ impl Config {
             .trim()
             .is_empty()
         {
-            return Err(anyhow!("api_key is missing"));
+            return Err(crate::error::Error::InvalidInput(
+                "api_key is missing".to_owned(),
+            ));
         }
         Ok(())
     }
@@ -68,7 +73,8 @@ pub fn config_path() -> Result<PathBuf> {
 }
 
 pub fn default_config_path() -> Result<PathBuf> {
-    let home = env::var_os("HOME").ok_or_else(|| anyhow!("HOME is not set"))?;
+    let home = env::var_os("HOME")
+        .ok_or_else(|| crate::error::Error::InvalidInput("HOME is not set".to_owned()))?;
     Ok(PathBuf::from(home).join(".config/aura/mcp.toml"))
 }
 

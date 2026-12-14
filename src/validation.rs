@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use crate::error::Result;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use solana_address::Address;
@@ -86,21 +86,31 @@ pub struct AddWalletArg {
 pub fn parse_address(value: &str, field: &str) -> Result<Address> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(anyhow!("{field} must not be empty"));
+        return Err(crate::error::Error::InvalidInput(format!(
+            "{field} must not be empty"
+        )));
     }
-    Address::from_str(trimmed).map_err(|_| anyhow!("{field} is not a valid Solana address"))
+    Address::from_str(trimmed).map_err(|_| {
+        crate::error::Error::InvalidInput(format!("{field} is not a valid Solana address"))
+    })
 }
 
 pub fn validate_prepare_limit_order(args: &PrepareLimitOrderArgs) -> Result<()> {
     parse_address(&args.mint, "mint")?;
     if !args.amount.is_finite() || args.amount <= 0.0 {
-        return Err(anyhow!("amount must be a positive finite number"));
+        return Err(crate::error::Error::InvalidInput(
+            "amount must be a positive finite number".to_owned(),
+        ));
     }
     if matches!(args.amount_kind, AmountKind::Percent) && args.amount > 100.0 {
-        return Err(anyhow!("percent amount must be <= 100"));
+        return Err(crate::error::Error::InvalidInput(
+            "percent amount must be <= 100".to_owned(),
+        ));
     }
     if args.slippage_bps > 10_000 {
-        return Err(anyhow!("slippage_bps must be between 0 and 10000"));
+        return Err(crate::error::Error::InvalidInput(
+            "slippage_bps must be between 0 and 10000".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -108,20 +118,28 @@ pub fn validate_prepare_limit_order(args: &PrepareLimitOrderArgs) -> Result<()> 
 pub fn validate_cancel_limit_order(args: &CancelLimitOrderArgs) -> Result<()> {
     parse_address(&args.mint, "mint")?;
     if args.all && !args.order_ids.is_empty() {
-        return Err(anyhow!("use either all=true or order_ids, not both"));
+        return Err(crate::error::Error::InvalidInput(
+            "use either all=true or order_ids, not both".to_owned(),
+        ));
     }
     if !args.all && args.order_ids.is_empty() {
-        return Err(anyhow!("order_ids is required unless all=true"));
+        return Err(crate::error::Error::InvalidInput(
+            "order_ids is required unless all=true".to_owned(),
+        ));
     }
     if args.order_ids.iter().any(|id| *id <= 0) {
-        return Err(anyhow!("order_ids must be positive"));
+        return Err(crate::error::Error::InvalidInput(
+            "order_ids must be positive".to_owned(),
+        ));
     }
     Ok(())
 }
 
 pub fn validate_id(id: i64, field: &str) -> Result<()> {
     if id <= 0 {
-        return Err(anyhow!("{field} must be positive"));
+        return Err(crate::error::Error::InvalidInput(format!(
+            "{field} must be positive"
+        )));
     }
     Ok(())
 }

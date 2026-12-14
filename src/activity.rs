@@ -1,5 +1,5 @@
+use crate::error::Result;
 use crate::{aura::AuraApi, config::Config};
-use anyhow::Result;
 use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,7 +77,7 @@ pub struct ReadActivityArgs {
     pub limit: usize,
 }
 
-fn default_read_limit() -> usize {
+const fn default_read_limit() -> usize {
     100
 }
 
@@ -145,7 +145,7 @@ pub struct AuraActivityClientFactory {
 }
 
 impl AuraActivityClientFactory {
-    pub fn new(config: Config) -> Self {
+    pub const fn new(config: Config) -> Self {
         Self { config }
     }
 }
@@ -276,6 +276,9 @@ where
                 .is_err()
         {
             handle.abort();
+            // Aborting schedules cancellation; await it so owned senders and
+            // other resources are actually released before shutdown returns.
+            let _ = handle.await;
         }
         json!({ "running": false })
     }
@@ -517,7 +520,11 @@ where
 }
 
 fn ensure_activity_uri(uri: &str) -> Result<()> {
-    anyhow::ensure!(uri == ACTIVITY_URI, "unknown subscribable resource URI");
+    if !(uri == ACTIVITY_URI) {
+        return Err(crate::error::Error::InvalidInput(
+            "unknown subscribable resource URI".to_owned(),
+        ));
+    };
     Ok(())
 }
 
@@ -752,6 +759,20 @@ mod tests {
         manager.start().await;
         manager.stop().await;
         assert!(!manager.status().await.running);
+    }
+
+    #[tokio::test]
+    async fn stopping_and_dropping_activity_releases_output_sender() {
+        let (manager, mut output) = manager(MockFactory::new(vec![MockPlan::Pending]), 8);
+        manager.start().await;
+        manager.stop().await;
+        drop(manager);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), output.recv())
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

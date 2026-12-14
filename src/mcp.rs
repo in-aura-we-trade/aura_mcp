@@ -1,3 +1,5 @@
+use crate::error::ErrorContext as _;
+use crate::error::Result;
 use crate::{
     activity::{ACTIVITY_URI, ActivityManager, ReadActivityArgs},
     aura::{AuraApi, error_value, explain_aura_error, validate_mutation_request},
@@ -7,7 +9,6 @@ use crate::{
         IdArg, OptionalMintArg, validate_cancel_limit_order,
     },
 };
-use anyhow::{Context, Result, anyhow};
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,7 +56,7 @@ impl ConfirmationStore {
     }
 }
 
-pub fn read_only_blocks_mutation(config: &Config) -> bool {
+pub const fn read_only_blocks_mutation(config: &Config) -> bool {
     config.read_only
 }
 
@@ -102,48 +103,77 @@ impl McpServer {
 
     async fn run(&mut self) -> Result<()> {
         let stdin = io::stdin();
+        self.run_with_io(stdin.lock(), io::BufWriter::new(io::stdout()))
+            .await?;
+        Ok(())
+    }
+
+    async fn run_with_io<R: BufRead, W: Write + Send + 'static>(
+        &mut self,
+        input: R,
+        output: W,
+    ) -> Result<W> {
         let (output_tx, mut output_rx) = mpsc::unbounded_channel::<Value>();
+        self.activity.stop().await;
         self.activity = ActivityManager::new(self.config.clone(), output_tx.clone());
 
-        let writer = std::thread::spawn(move || -> Result<()> {
-            let mut stdout = io::stdout().lock();
+        let writer = std::thread::spawn(move || -> Result<W> {
+            let mut stdout = output;
             while let Some(message) = output_rx.blocking_recv() {
                 write_message(&mut stdout, &message)?;
             }
-            Ok(())
+            Ok(stdout)
         });
 
-        for line in stdin.lock().lines() {
-            let line = line.context("failed to read MCP stdin")?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let request = match serde_json::from_str::<RpcRequest>(&line) {
-                Ok(request) => request,
-                Err(err) => {
-                    let _ = output_tx.send(rpc_error(None, -32700, format!("parse error: {err}")));
+        let read_result: Result<()> = async {
+            for line in input.lines() {
+                let line = line.context("failed to read MCP stdin")?;
+                if line.trim().is_empty() {
                     continue;
                 }
-            };
+                let request = match serde_json::from_str::<RpcRequest>(&line) {
+                    Ok(request) => request,
+                    Err(err) => {
+                        let _ =
+                            output_tx.send(rpc_error(None, -32700, format!("parse error: {err}")));
+                        continue;
+                    }
+                };
 
-            if request.id.is_none() {
-                continue;
-            }
+                if request.id.is_none() {
+                    continue;
+                }
 
-            let id = request.id.clone();
-            let response = match self.handle(request).await {
-                Ok(result) => rpc_result(id, result),
-                Err(err) => rpc_error(id, -32603, err.to_string()),
-            };
-            if output_tx.send(response).is_err() {
-                break;
+                let id = request.id.clone();
+                let response = match self.handle(request).await {
+                    Ok(result) => rpc_result(id, result),
+                    Err(err) => rpc_error(id, -32603, err.to_string()),
+                };
+                if output_tx.send(response).is_err() {
+                    break;
+                }
             }
+            Ok(())
         }
+        .await;
+
+        // Stop and join producers, then release the activity-owned sender
+        // before joining the writer. Do this for EOF and input errors alike.
+        self.activity.stop().await;
+        let (disconnected, _) = mpsc::unbounded_channel();
+        self.activity = ActivityManager::new(self.config.clone(), disconnected);
         drop(output_tx);
-        writer
-            .join()
-            .map_err(|_| anyhow!("stdout writer panicked"))??;
-        Ok(())
+        let output = tokio::task::spawn_blocking(move || -> Result<W> {
+            writer.join().map_err(|_| {
+                crate::error::Error::InvalidInput("stdout writer panicked".to_owned())
+            })?
+        })
+        .await
+        .map_err(|error| {
+            crate::error::Error::InvalidInput(format!("stdout join task failed: {error}"))
+        })??;
+        read_result?;
+        Ok(output)
     }
 
     async fn api(&mut self) -> Result<&AuraApi> {
@@ -184,7 +214,10 @@ impl McpServer {
                 )),
             },
             "prompts/list" => Ok(json!({ "prompts": [] })),
-            _ => Err(anyhow!("unknown MCP method {}", request.method)),
+            _ => Err(crate::error::Error::InvalidInput(format!(
+                "unknown MCP method {}",
+                request.method
+            ))),
         }
     }
 
@@ -200,7 +233,8 @@ impl McpServer {
                 }]
             }));
         }
-        let text = resource_text(&params.uri).ok_or_else(|| anyhow!("unknown resource URI"))?;
+        let text = resource_text(&params.uri)
+            .ok_or_else(|| crate::error::Error::InvalidInput("unknown resource URI".to_owned()))?;
         Ok(json!({
             "contents": [{
                 "uri": params.uri,
@@ -284,7 +318,9 @@ impl McpServer {
             return Ok(blocked);
         }
         let method = mutation_method_for_prepare_tool(tool_name)
-            .ok_or_else(|| anyhow!("unknown mutation tool {tool_name}"))?
+            .ok_or_else(|| {
+                crate::error::Error::InvalidInput(format!("unknown mutation tool {tool_name}"))
+            })?
             .to_owned();
         validate_mutation_request(&method, args.clone()).context("invalid mutation request")?;
         let id = self.confirmations.insert(PendingAction::Mutation {
@@ -1308,6 +1344,72 @@ mod tests {
         assert_eq!(text.lines().count(), 1);
         let parsed: Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(parsed["jsonrpc"], "2.0");
+    }
+
+    #[test]
+    fn stdin_eof_drains_responses_and_terminates_output_writer() {
+        for input in [
+            "",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"start_user_activity\"}}\n",
+        ] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let task = std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let result = runtime.block_on(async {
+                    // Reject API configuration before any network access while
+                    // still exercising the real background activity lifecycle.
+                    McpServer::new(Config { api_endpoint: String::new(), ..Config::default() })
+                        .run_with_io(io::Cursor::new(input), Vec::new())
+                        .await
+                });
+                tx.send(result).unwrap();
+            });
+            let output = rx
+                .recv_timeout(Duration::from_secs(3))
+                .expect("EOF must close all output senders")
+                .unwrap();
+            task.join().unwrap();
+            assert_eq!(output.is_empty(), input.is_empty());
+            if !output.is_empty() {
+                let response: Value = serde_json::from_slice(&output).unwrap();
+                assert_eq!(response["id"], 1);
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn slow_stdout_join_yields_to_async_workers() {
+        struct SlowWriter {
+            release: Option<std::sync::mpsc::Receiver<()>>,
+            entered: std::sync::Arc<tokio::sync::Notify>,
+        }
+        impl Write for SlowWriter {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                if let Some(release) = self.release.take() {
+                    self.entered.notify_one();
+                    release.recv_timeout(Duration::from_secs(1))
+                        .map_err(|error| io::Error::new(io::ErrorKind::TimedOut, error))?;
+                }
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        let (release, rx) = std::sync::mpsc::channel();
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let output = SlowWriter { release: Some(rx), entered: entered.clone() };
+        let mut server = McpServer::new(Config::default());
+        let input = io::Cursor::new("{\"id\":1,\"method\":\"initialize\"}\n");
+        let heartbeat = async {
+            entered.notified().await;
+            tokio::task::yield_now().await;
+            release.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(server.run_with_io(input, output), heartbeat);
+        assert!(result.is_ok(), "stdout joining must not block the runtime which releases it");
     }
 
     #[test]
