@@ -51,9 +51,30 @@ impl JsonAddress {
     }
 }
 
+// The generated Address uses a byte array. Accept the same base58 strings
+// for custom sell destinations as for other addresses in MCP requests.
+fn friendly_swap_amount<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<SwapAmount, D::Error> {
+    let mut value = Value::deserialize(deserializer)?;
+    for sell in ["SellPerc", "SellOut", "SellInit"] {
+        if let Some(custom) = value
+            .get_mut(sell)
+            .and_then(|v| v.get_mut("quote_output"))
+            .and_then(|v| v.get_mut("Custom"))
+            && let Some(text) = custom.as_str()
+        {
+            let address = parse_address(text, "quote_output").map_err(serde::de::Error::custom)?;
+            *custom = json!(address);
+        }
+    }
+    serde_json::from_value(value).map_err(serde::de::Error::custom)
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct FriendlyMarketTrade {
     wallet: Option<JsonAddress>,
+    #[serde(deserialize_with = "friendly_swap_amount")]
     amount: SwapAmount,
     mint: JsonAddress,
     slippage: Option<UD128>,
@@ -203,6 +224,7 @@ struct FriendlyRawOrder {
     tip: Option<Lamports>,
     fee: Option<Lamports>,
     target: Target,
+    #[serde(deserialize_with = "friendly_swap_amount")]
     amount: SwapAmount,
     procs: Option<TxnProcessors>,
     nonce: Option<UserNonceStrategy>,
@@ -222,6 +244,7 @@ impl From<FriendlyRawOrder> for RawOrder {
             procs: value.procs.unwrap_or_default(),
             nonce: value.nonce.unwrap_or(UserNonceStrategy::Durable),
             slot_latency: value.slot_latency.unwrap_or(MCP_DEFAULT_SLOT_LATENCY),
+            max_leader_rtt_ms: None,
             max_tax: aura_api_client::consts::default_max_tax(),
             fee_mode: Default::default(),
         }
@@ -1441,6 +1464,25 @@ mod tests {
     }
 
     #[test]
+    fn friendly_market_trade_accepts_known_and_custom_sell_outputs() {
+        let request = |output: Value| {
+            decode_friendly_request::<FriendlyMarketTrade, MarketTrade>(json!({
+                "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "amount": {"SellPerc": {"amount": "0.5", "quote_output": output}}
+            }))
+        };
+        let known = request(json!({"Known": "Usd1"})).unwrap();
+        assert_eq!(
+            known.amount.quote_output(),
+            Some(QuoteOutput::Known(decisol::QuoteLamportsKind::Usd1))
+        );
+        let mint = Address::from([7_u8; 32]);
+        let custom = request(json!({"Custom": mint.to_string()})).unwrap();
+        assert_eq!(custom.amount.quote_output(), Some(QuoteOutput::Custom(mint)));
+        assert!(request(json!({"Custom": "bad address"})).is_err());
+    }
+
+    #[test]
     fn friendly_market_trade_uses_execution_defaults() {
         let mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
         let decoded = MarketTrade::try_from(FriendlyMarketTrade {
@@ -1559,7 +1601,10 @@ mod tests {
             target: Target::Market {
                 mode: MarketExecuteMode::Always,
             },
-            amount: SwapAmount::SellPerc { amount: UD128::ONE },
+            amount: SwapAmount::SellPerc {
+                amount: UD128::ONE,
+                quote_output: None,
+            },
             procs: None,
             nonce: None,
             slot_latency: None,

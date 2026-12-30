@@ -184,10 +184,14 @@ let auto_limit = ApiLimitOrder {
         },
         amount: SwapAmount::SellPerc {
             amount: UD128::ONE,
+            quote_output: None,
         },
         procs: processors.clone(),
         nonce: UserNonceStrategy::Durable,
         slot_latency: 2,
+        fee_mode: Default::default(),
+        max_tax: aura_api_client::consts::default_max_tax(),
+        max_leader_rtt_ms: None,
     },
     trigger: OrderEventTrigger::Immediate,
     wallet,
@@ -203,6 +207,8 @@ let trade = MarketTrade {
     nonce: UserNonceStrategy::Durable,
     priority_fee: Lamports::new(100_000),
     slot_latency: Some(2),
+    max_tax: aura_api_client::consts::default_max_tax(),
+    fee_mode: Default::default(),
     expire_at: None,
     rpc_nonce: None,
     max_price_impact: Some(udec128!(1.0)),
@@ -220,7 +226,7 @@ println!("trade accepted at slot {}", response.slot);
 
 ## DCA-Style Delayed Market Limit Order
 
-This places a market buy limit order for USDC, activated 30 seconds later. It uses 0.01 SOL size, a 0.001 SOL tip, and a 0.0001 SOL priority fee. For a sell version, replace `SwapAmount::Buy(...)` with `SwapAmount::SellPerc { amount: UD128::ONE }` or another sell amount.
+This places a market buy limit order for USDC, activated 30 seconds later. It uses 0.01 SOL size, a 0.001 SOL tip, and a 0.0001 SOL priority fee. For a sell version, replace `SwapAmount::Buy(...)` with `SwapAmount::SellPerc { amount: UD128::ONE, quote_output: None }` or another sell amount.
 
 ```rust
 use aura_api_client::client::types::{
@@ -258,6 +264,9 @@ let dca_order = ApiLimitOrder {
         procs: TxnProcessors::default(),
         nonce: UserNonceStrategy::Durable,
         slot_latency: 2,
+        fee_mode: Default::default(),
+        max_tax: aura_api_client::consts::default_max_tax(),
+        max_leader_rtt_ms: None,
     },
     trigger: OrderEventTrigger::Immediate,
     wallet,

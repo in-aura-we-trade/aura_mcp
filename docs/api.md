@@ -76,7 +76,8 @@ Required trading intent fields are still required: `mint`, `amount`, limit-order
 - Requires utility accounts and at least 1 durable nonce on the active wallet.
 - Request `MarketTrade` fields:
 - `wallet`: optional wallet address. If omitted, Aura uses the active wallet.
-- `amount`: `SwapAmount`, one of `Buy(QuoteLamports)`, `BuyPerc { amount }`, `SellPerc { amount }`, `SellOut(QuoteLamports)`, or `SellInit`.
+- `amount` accepts `Buy(QuoteLamports)`, `BuyPerc { amount }`, `SellPerc { amount, quote_output }`, `SellOut { amount, kind, quote_output }`, or `SellInit { quote_output }`.
+- Sell requests can omit `quote_output` for automatic routing. To require a specific settlement mint, use a known quote such as `{"Known":"Usdc"}` or `{"Custom":"<MINT>"}`. For example, `{"SellPerc":{"amount":"0.5","quote_output":{"Known":"Usd1"}}}` sells half the position into USD1. In `SellOut`, `amount` and `kind` specify the target value in raw units independently of the settlement mint.
 - `mint`: token mint address.
 - `slippage`: optional decimal slippage percent; defaults to `SLIPPAGE_DEFAULT`.
 - `tip`: optional Jito/processor tip in lamports; defaults by buy/sell side.

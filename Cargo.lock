@@ -1482,6 +1482,7 @@ dependencies = [
 [[package]]
 name = "prosto_derive"
 version = "0.12.0"
+source = "git+https://github.com/4r33x/proto-rs?rev=c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e#c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1491,7 +1492,7 @@ dependencies = [
 [[package]]
 name = "proto_rs"
 version = "0.12.0"
-source = "git+https://github.com/4r33x/proto-rs?rev=ba7c8451e950a5b8f5cbac70b50b5294abd95863#ba7c8451e950a5b8f5cbac70b50b5294abd95863"
+source = "git+https://github.com/4r33x/proto-rs?rev=c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e#c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e"
 dependencies = [
  "bytes",
  "chrono",
@@ -2027,9 +2028,9 @@ dependencies = [
 
 [[package]]
 name = "solana-message"
-version = "5.1.0"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d18e6a31ede507a917b0a428c29a59ee388c90e765e7d61401ad3cdaa6cd517b"
+checksum = "e850dc12128011de32eaee7628faf59d94d6366ffa25a986714d8449eed65ac5"
 dependencies = [
  "solana-address",
  "solana-hash",
@@ -2108,9 +2109,9 @@ dependencies = [
 
 [[package]]
 name = "solana-transaction"
-version = "5.1.0"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42290144aa921d303c2401f8f4c5c08b0c5dbd8977942cca32320d0ed54cc754"
+checksum = "374eb9cc515ba9928405a6e409dc3c7b2d88030f2ed1bd3226bc9b86b9357369"
 dependencies = [
  "solana-address",
  "solana-hash",
@@ -2419,8 +2420,8 @@ checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "tonic"
-version = "0.14.6"
-source = "git+https://github.com/4r33x/proto-rs?rev=ba7c8451e950a5b8f5cbac70b50b5294abd95863#ba7c8451e950a5b8f5cbac70b50b5294abd95863"
+version = "0.14.9"
+source = "git+https://github.com/4r33x/proto-rs?rev=c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e#c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e"
 dependencies = [
  "async-trait",
  "axum",
@@ -2439,6 +2440,7 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-stream",
+ "tokio-util",
  "tower",
  "tower-layer",
  "tower-service",

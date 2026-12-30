@@ -30,8 +30,4 @@ async-trait = "0.1"
 
 [patch.crates-io]
 # Required by the Solana-v13-compatible proto_rs revision.
-tonic = { git = "https://github.com/4r33x/proto-rs", rev = "ba7c8451e950a5b8f5cbac70b50b5294abd95863" }
-
-[patch."https://github.com/4r33x/proto-rs"]
-# Avoid decode-state shadowing by enum fields named `state`.
-prosto_derive = { path = "../../proto-rs/crates/prosto_derive" }
+tonic = { git = "https://github.com/4r33x/proto-rs", rev = "c8010d8ec7bd4f2d9037a6e2a82210ccfc9f357e" }
